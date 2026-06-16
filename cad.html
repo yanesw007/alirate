@@ -1,0 +1,1251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PromptCAD — Prompt-based 3D CAD</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #0b0d12;
+    --panel: #12151c;
+    --panel-2: #171b24;
+    --line: #232936;
+    --line-2: #2e3647;
+    --txt: #e7ebf2;
+    --txt-dim: #9aa6b8;
+    --txt-mute: #5f6b7e;
+    --accent: #5eead4;
+    --accent-2: #38bdf8;
+    --danger: #f87171;
+    --warn: #fbbf24;
+    --ok: #4ade80;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    font-family: 'Inter', system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--txt);
+    overflow: hidden;
+  }
+  .app { display: grid; grid-template-columns: 1fr 420px; height: 100vh; }
+
+  /* ---------- Viewport ---------- */
+  #viewport { position: relative; background: radial-gradient(120% 120% at 50% 0%, #11141b 0%, #090b10 70%); }
+  #canvas { display: block; width: 100%; height: 100%; }
+  .vp-overlay {
+    position: absolute; top: 0; left: 0; right: 0;
+    display: flex; align-items: center; gap: 10px;
+    padding: 14px 18px; pointer-events: none;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; pointer-events: auto; }
+  .brand .logo {
+    width: 30px; height: 30px; border-radius: 8px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    display: grid; place-items: center; color: #07232a; font-weight: 800; font-size: 16px;
+    box-shadow: 0 4px 20px rgba(94,234,212,0.25);
+  }
+  .brand h1 { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+  .brand h1 span { color: var(--txt-mute); font-weight: 500; }
+  .vp-tools { margin-left: auto; display: flex; gap: 6px; pointer-events: auto; }
+  .vp-btn {
+    background: rgba(23,27,36,0.8); border: 1px solid var(--line);
+    color: var(--txt-dim); padding: 7px 11px; border-radius: 8px; cursor: pointer;
+    font-size: 12px; font-weight: 500; backdrop-filter: blur(8px); transition: .15s;
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .vp-btn:hover { color: var(--txt); border-color: var(--line-2); background: rgba(35,41,54,0.9); }
+  .vp-btn.active { color: var(--accent); border-color: var(--accent); }
+
+  .stats {
+    position: absolute; bottom: 14px; left: 18px;
+    font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--txt-mute);
+    pointer-events: none; line-height: 1.7;
+  }
+  .stats b { color: var(--txt-dim); font-weight: 500; }
+
+  .axis-hint {
+    position: absolute; bottom: 14px; right: 18px;
+    font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--txt-mute);
+    pointer-events: none; text-align: right; line-height: 1.6;
+  }
+
+  /* ---------- Side panel ---------- */
+  .side { display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); min-width: 0; }
+
+  .tabs { display: flex; border-bottom: 1px solid var(--line); }
+  .tab {
+    flex: 1; padding: 12px 8px; background: none; border: none; color: var(--txt-mute);
+    font-size: 12px; font-weight: 600; cursor: pointer; transition: .15s;
+    border-bottom: 2px solid transparent;
+  }
+  .tab:hover { color: var(--txt-dim); }
+  .tab.active { color: var(--txt); border-bottom-color: var(--accent); }
+
+  .pane { flex: 1; overflow: hidden; display: none; flex-direction: column; min-height: 0; }
+  .pane.active { display: flex; }
+
+  /* Chat / log */
+  #log { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .msg { font-size: 13px; line-height: 1.55; }
+  .msg .who { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--txt-mute); margin-bottom: 4px; font-weight: 700; }
+  .msg.user .bubble { background: var(--panel-2); border: 1px solid var(--line); padding: 10px 12px; border-radius: 10px; border-top-left-radius: 3px; }
+  .msg.sys .bubble { color: var(--txt-dim); }
+  .msg.sys .bubble.err { color: var(--danger); }
+  .msg.sys .bubble.ok { color: var(--ok); }
+  .msg.sys .bubble.warn { color: var(--warn); }
+  .msg code { font-family: 'JetBrains Mono', monospace; font-size: 12px; background: rgba(94,234,212,0.1); color: var(--accent); padding: 1px 5px; border-radius: 4px; }
+  .opline { font-family: 'JetBrains Mono', monospace; font-size: 11.5px; color: var(--txt-dim); padding: 2px 0; }
+  .opline .tag { color: var(--accent-2); }
+
+  .composer { border-top: 1px solid var(--line); padding: 12px; }
+  .composer .mode-row { display: flex; gap: 6px; margin-bottom: 8px; align-items: center; }
+  .chip {
+    font-size: 11px; padding: 4px 9px; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--line); color: var(--txt-mute); background: var(--panel-2); transition: .15s;
+  }
+  .chip.active { color: var(--bg); background: var(--accent); border-color: var(--accent); font-weight: 600; }
+  .chip.ai.active { background: var(--accent-2); border-color: var(--accent-2); }
+  .composer .inrow { display: flex; gap: 8px; align-items: flex-end; }
+  textarea#prompt {
+    flex: 1; resize: none; background: var(--panel-2); border: 1px solid var(--line);
+    color: var(--txt); border-radius: 10px; padding: 11px 12px; font-family: inherit;
+    font-size: 13px; line-height: 1.5; min-height: 46px; max-height: 160px; outline: none; transition: .15s;
+  }
+  textarea#prompt:focus { border-color: var(--accent); }
+  #send {
+    background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #07232a; border: none;
+    border-radius: 10px; width: 46px; height: 46px; cursor: pointer; font-size: 18px; font-weight: 700;
+    display: grid; place-items: center; transition: .15s; flex-shrink: 0;
+  }
+  #send:hover { filter: brightness(1.08); }
+  #send:disabled { opacity: .5; cursor: not-allowed; }
+  .hint { font-size: 10.5px; color: var(--txt-mute); margin-top: 7px; }
+  .hint b { color: var(--txt-dim); font-weight: 500; }
+
+  /* Objects list */
+  #objlist { flex: 1; overflow-y: auto; padding: 10px; }
+  .obj {
+    display: flex; align-items: center; gap: 9px; padding: 9px 10px; border-radius: 9px;
+    cursor: pointer; transition: .12s; border: 1px solid transparent; margin-bottom: 4px;
+  }
+  .obj:hover { background: var(--panel-2); }
+  .obj.sel { background: var(--panel-2); border-color: var(--accent); }
+  .obj .swatch { width: 14px; height: 14px; border-radius: 4px; flex-shrink: 0; border: 1px solid rgba(255,255,255,.15); }
+  .obj .meta { flex: 1; min-width: 0; }
+  .obj .nm { font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .obj .sub { font-size: 10px; color: var(--txt-mute); font-family: 'JetBrains Mono', monospace; }
+  .obj .del { color: var(--txt-mute); font-size: 14px; padding: 2px 5px; border-radius: 5px; opacity: 0; }
+  .obj:hover .del { opacity: 1; }
+  .obj .del:hover { color: var(--danger); background: rgba(248,113,113,.1); }
+  .empty { color: var(--txt-mute); font-size: 12px; text-align: center; padding: 30px 16px; }
+
+  /* Help / examples */
+  #help { padding: 16px; overflow-y: auto; flex: 1; font-size: 12.5px; color: var(--txt-dim); line-height: 1.6; }
+  #help h3 { font-size: 12px; color: var(--txt); margin: 16px 0 6px; text-transform: uppercase; letter-spacing: .05em; }
+  #help h3:first-child { margin-top: 0; }
+  .ex { display: block; width: 100%; text-align: left; background: var(--panel-2); border: 1px solid var(--line);
+        color: var(--txt-dim); padding: 8px 10px; border-radius: 8px; cursor: pointer; margin-bottom: 5px;
+        font-family: 'JetBrains Mono', monospace; font-size: 11.5px; transition: .12s; }
+  .ex:hover { border-color: var(--accent); color: var(--txt); }
+  #help kbd { font-family: 'JetBrains Mono', monospace; background: var(--panel-2); border: 1px solid var(--line);
+              border-bottom-width: 2px; padding: 1px 5px; border-radius: 4px; font-size: 11px; color: var(--txt); }
+
+  /* AI key modal */
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; place-items: center; z-index: 50; backdrop-filter: blur(4px); }
+  .modal-bg.show { display: grid; }
+  .modal { background: var(--panel); border: 1px solid var(--line-2); border-radius: 14px; padding: 22px; width: 440px; max-width: 92vw; }
+  .modal h2 { font-size: 16px; margin-bottom: 6px; }
+  .modal p { font-size: 12.5px; color: var(--txt-dim); line-height: 1.55; margin-bottom: 14px; }
+  .modal input {
+    width: 100%; background: var(--panel-2); border: 1px solid var(--line); color: var(--txt);
+    border-radius: 9px; padding: 10px 12px; font-family: 'JetBrains Mono', monospace; font-size: 12px; outline: none;
+  }
+  .modal input:focus { border-color: var(--accent-2); }
+  .modal .row { display: flex; gap: 8px; margin-top: 14px; justify-content: flex-end; }
+  .modal button { padding: 9px 16px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel-2); color: var(--txt-dim); font-size: 13px; font-weight: 600; cursor: pointer; }
+  .modal button.primary { background: var(--accent-2); border-color: var(--accent-2); color: #07232a; }
+  .modal small { display:block; margin-top:10px; color: var(--txt-mute); font-size: 11px; }
+
+  ::-webkit-scrollbar { width: 9px; height: 9px; }
+  ::-webkit-scrollbar-thumb { background: #262c38; border-radius: 6px; }
+  ::-webkit-scrollbar-thumb:hover { background: #323a49; }
+</style>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://esm.sh/three@0.161.0",
+    "three/addons/": "https://esm.sh/three@0.161.0/examples/jsm/",
+    "three-bvh-csg": "https://esm.sh/three-bvh-csg@0.0.16?deps=three@0.161.0&external=three"
+  }
+}
+</script>
+</head>
+<body>
+<div class="app">
+  <!-- Viewport -->
+  <div id="viewport">
+    <canvas id="canvas"></canvas>
+    <div class="vp-overlay">
+      <div class="brand">
+        <div class="logo">◉</div>
+        <h1>PromptCAD <span>· text-to-3D modeling</span></h1>
+      </div>
+      <div class="vp-tools">
+        <button class="vp-btn active" id="t-grid" title="Toggle grid">▦ Grid</button>
+        <button class="vp-btn active" id="t-wire" title="Wireframe edges">◇ Edges</button>
+        <button class="vp-btn" id="t-fit" title="Frame all">⤢ Fit</button>
+        <button class="vp-btn" id="t-stl" title="Export STL">↓ STL</button>
+      </div>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="axis-hint">drag · orbit  |  scroll · zoom  |  right-drag · pan<br/><span style="color:#f87171">X</span> <span style="color:#4ade80">Y</span> <span style="color:#38bdf8">Z</span></div>
+  </div>
+
+  <!-- Side panel -->
+  <div class="side">
+    <div class="tabs">
+      <button class="tab active" data-pane="chat">Console</button>
+      <button class="tab" data-pane="objects">Objects <span id="objcount"></span></button>
+      <button class="tab" data-pane="help">Guide</button>
+    </div>
+
+    <!-- Console -->
+    <div class="pane active" data-pane="chat">
+      <div id="log"></div>
+      <div class="composer">
+        <div class="mode-row">
+          <span style="font-size:11px;color:var(--txt-mute);margin-right:2px;">Engine:</span>
+          <span class="chip active" id="mode-local">⌨ Parser</span>
+          <span class="chip ai" id="mode-ai">✦ Claude AI</span>
+          <span style="margin-left:auto;font-size:10px;color:var(--txt-mute)" id="ai-status"></span>
+        </div>
+        <div class="inrow">
+          <textarea id="prompt" placeholder="Describe what to build…  e.g. “a 40mm cube, then drill a 12mm hole through it”"></textarea>
+          <button id="send" title="Run (Enter)">▶</button>
+        </div>
+        <div class="hint"><b>Enter</b> to run · <b>Shift+Enter</b> for newline · chain steps with “then”, “,” or new lines</div>
+      </div>
+    </div>
+
+    <!-- Objects -->
+    <div class="pane" data-pane="objects">
+      <div id="objlist"></div>
+    </div>
+
+    <!-- Help -->
+    <div class="pane" data-pane="help">
+      <div id="help"></div>
+    </div>
+  </div>
+</div>
+
+<!-- AI key modal -->
+<div class="modal-bg" id="modal">
+  <div class="modal">
+    <h2>Enable Claude AI mode</h2>
+    <p>AI mode sends your prompt to the Anthropic API (model <code style="font-family:'JetBrains Mono',monospace;color:var(--accent-2)">claude-opus-4-8</code>) and turns free-form descriptions into CAD operations. Paste an API key to use it — it stays in this browser only (localStorage) and is sent directly to Anthropic.</p>
+    <input id="apikey" type="password" placeholder="sk-ant-…" autocomplete="off" />
+    <small>No key? Leave it blank and keep using the offline parser — it understands a lot already.</small>
+    <div class="row">
+      <button id="modal-cancel">Cancel</button>
+      <button class="primary" id="modal-save">Save &amp; enable</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { STLExporter } from 'three/addons/exporters/STLExporter.js';
+
+// CSG is loaded dynamically so a CDN hiccup degrades gracefully (primitives,
+// transforms and export keep working; only boolean ops are disabled).
+let CSG = null, evaluator = null;
+let ADDITION, SUBTRACTION, INTERSECTION;
+try {
+  CSG = await import('three-bvh-csg');
+  ({ ADDITION, SUBTRACTION, INTERSECTION } = CSG);
+  evaluator = new CSG.Evaluator();
+  evaluator.useGroups = false;
+} catch (e) {
+  console.warn('three-bvh-csg failed to load — boolean operations disabled.', e);
+}
+
+/* =========================================================================
+   PromptCAD
+   - A shared "operation" schema is the contract between the two front-ends
+     (the offline parser and Claude AI mode) and the single executor.
+   - The executor mutates a Three.js scene and performs real CSG booleans.
+   ========================================================================= */
+
+// ---------- Scene setup ----------
+const canvas = document.getElementById('canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#0a0c11');
+
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 5000);
+camera.position.set(70, 55, 90);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+
+// Lights
+scene.add(new THREE.HemisphereLight('#cfe6ff', '#0a0c11', 0.55));
+const key = new THREE.DirectionalLight('#ffffff', 2.2);
+key.position.set(60, 110, 50);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.near = 1; key.shadow.camera.far = 600;
+key.shadow.camera.left = -200; key.shadow.camera.right = 200;
+key.shadow.camera.top = 200; key.shadow.camera.bottom = -200;
+key.shadow.bias = -0.0004;
+scene.add(key);
+const fill = new THREE.DirectionalLight('#88aaff', 0.6);
+fill.position.set(-70, 30, -40);
+scene.add(fill);
+
+// Ground + grid
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(4000, 4000),
+  new THREE.ShadowMaterial({ opacity: 0.32 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = -0.01;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const grid = new THREE.GridHelper(400, 40, 0x2b3647, 0x1a2029);
+grid.material.transparent = true; grid.material.opacity = 0.5;
+scene.add(grid);
+const axes = new THREE.AxesHelper(28);
+axes.material.depthTest = false; axes.renderOrder = 5;
+scene.add(axes);
+
+// Group holding all user solids
+const world = new THREE.Group();
+scene.add(world);
+
+// ---------- State ----------
+let objects = [];           // { id, name, mesh, shape, color, edges }
+let selectedId = null;
+let counter = 0;
+let showEdges = true;
+let mode = 'local';
+const LS_KEY = 'promptcad_anthropic_key';
+
+const NAMED_COLORS = {
+  red:'#ef4444', crimson:'#dc2626', orange:'#f97316', amber:'#f59e0b', yellow:'#facc15',
+  lime:'#84cc16', green:'#22c55e', emerald:'#10b981', teal:'#14b8a6', cyan:'#06b6d4',
+  sky:'#0ea5e9', blue:'#3b82f6', indigo:'#6366f1', violet:'#8b5cf6', purple:'#a855f7',
+  fuchsia:'#d946ef', pink:'#ec4899', rose:'#f43f5e', brown:'#92400e', tan:'#d2b48c',
+  gold:'#d4af37', silver:'#c0c0c0', steel:'#7d97b0', copper:'#b87333', bronze:'#cd7f32',
+  gray:'#9ca3af', grey:'#9ca3af', white:'#f8fafc', black:'#1f2937', maroon:'#7f1d1d',
+  navy:'#1e3a8a', olive:'#65730a', mint:'#a7f3d0', coral:'#fb7185', charcoal:'#374151'
+};
+const PALETTE = ['#5eead4','#38bdf8','#a78bfa','#fbbf24','#fb7185','#34d399','#f472b6','#60a5fa','#facc15','#4ade80'];
+
+function nextColor() { return PALETTE[counter % PALETTE.length]; }
+function genId(base) { counter++; return (base || 'part') + counter; }
+
+// ---------- Geometry factory ----------
+function makeGeometry(shape, p = {}) {
+  const g = (k, d) => (p[k] != null ? p[k] : d);
+  switch (shape) {
+    case 'box': case 'cube': case 'cuboid': case 'block':
+      return new THREE.BoxGeometry(g('width', g('size', 20)), g('height', g('size', 20)), g('depth', g('size', 20)));
+    case 'sphere': case 'ball':
+      return new THREE.SphereGeometry(g('radius', g('size', 12)), 48, 32);
+    case 'cylinder': case 'tube': case 'pipe': case 'rod': case 'disc': case 'disk':
+      return new THREE.CylinderGeometry(g('radius', g('size', 10)), g('radiusBottom', g('radius', g('size', 10))), g('height', g('length', 24)), 48);
+    case 'cone':
+      return new THREE.ConeGeometry(g('radius', g('size', 12)), g('height', g('length', 24)), 48);
+    case 'pyramid':
+      return new THREE.ConeGeometry(g('radius', g('size', 16)), g('height', g('length', 24)), 4);
+    case 'torus': case 'ring': case 'donut':
+      return new THREE.TorusGeometry(g('radius', g('size', 14)), g('tube', g('thickness', 4)), 24, 64);
+    case 'plane': case 'slab': case 'floor':
+      return new THREE.BoxGeometry(g('width', g('size', 40)), g('height', g('thickness', 2)), g('depth', g('size', 40)));
+    case 'wedge': case 'ramp':
+      return makeWedge(g('width', 20), g('height', 20), g('depth', 20));
+    case 'capsule':
+      return new THREE.CapsuleGeometry(g('radius', g('size', 8)), g('height', g('length', 16)), 12, 32);
+    case 'tetrahedron': return new THREE.TetrahedronGeometry(g('radius', g('size', 14)));
+    case 'octahedron': return new THREE.OctahedronGeometry(g('radius', g('size', 14)));
+    case 'dodecahedron': return new THREE.DodecahedronGeometry(g('radius', g('size', 14)));
+    case 'icosahedron': return new THREE.IcosahedronGeometry(g('radius', g('size', 14)));
+    default:
+      return new THREE.BoxGeometry(g('width', 20), g('height', 20), g('depth', 20));
+  }
+}
+
+function makeWedge(w, h, d) {
+  // right-triangular prism: a ramp rising along +Z, extruded across the width (X)
+  const y = h / 2, z = d / 2;
+  const shape = new THREE.Shape();
+  shape.moveTo(-z, -y); shape.lineTo(z, -y); shape.lineTo(z, y); shape.closePath();
+  const eg = new THREE.ExtrudeGeometry(shape, { depth: w, bevelEnabled: false });
+  eg.translate(0, 0, -w / 2);
+  eg.rotateY(Math.PI / 2);
+  eg.center();
+  return eg;
+}
+
+// ---------- Material ----------
+function makeMaterial(color) {
+  return new THREE.MeshStandardMaterial({
+    color: new THREE.Color(color), roughness: 0.45, metalness: 0.12,
+    flatShading: false
+  });
+}
+
+// ---------- Object lifecycle ----------
+function addObject({ id, name, shape, params, position, rotation, scale, color }) {
+  id = id || genId(shape);
+  color = color || nextColor();
+  const geo = makeGeometry(shape, params || {});
+  const mesh = new THREE.Mesh(geo, makeMaterial(color));
+  mesh.castShadow = mesh.receiveShadow = true;
+  applyTransform(mesh, position, rotation, scale);
+  // rest geometry on the ground if no Y given and it isn't a ground-like slab
+  if ((!position || position.y == null)) dropToGround(mesh);
+  world.add(mesh);
+  const edges = buildEdges(mesh);
+  const obj = { id, name: name || prettyName(shape, id), mesh, shape, color, edges };
+  objects.push(obj);
+  selectObject(id);
+  return obj;
+}
+
+function prettyName(shape, id) {
+  const s = shape.charAt(0).toUpperCase() + shape.slice(1);
+  const n = id.replace(/[^0-9]/g, '');
+  return n ? `${s} ${n}` : s;
+}
+
+function applyTransform(mesh, position, rotation, scale) {
+  if (position) mesh.position.set(position.x ?? mesh.position.x, position.y ?? mesh.position.y, position.z ?? mesh.position.z);
+  if (rotation) mesh.rotation.set(
+    THREE.MathUtils.degToRad(rotation.x ?? 0) || mesh.rotation.x,
+    THREE.MathUtils.degToRad(rotation.y ?? 0) || mesh.rotation.y,
+    THREE.MathUtils.degToRad(rotation.z ?? 0) || mesh.rotation.z
+  );
+  if (scale != null) {
+    if (typeof scale === 'number') mesh.scale.multiplyScalar(scale);
+    else mesh.scale.set(mesh.scale.x*(scale.x ?? 1), mesh.scale.y*(scale.y ?? 1), mesh.scale.z*(scale.z ?? 1));
+  }
+}
+
+function dropToGround(mesh) {
+  mesh.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(mesh);
+  const minY = box.min.y;
+  mesh.position.y += -minY;
+}
+
+function buildEdges(mesh) {
+  const eg = new THREE.EdgesGeometry(mesh.geometry, 25);
+  const line = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: 0x0a0c11, transparent: true, opacity: 0.35 }));
+  line.visible = showEdges;
+  mesh.add(line);
+  return line;
+}
+
+function removeObject(id) {
+  const i = objects.findIndex(o => o.id === id);
+  if (i < 0) return false;
+  const o = objects[i];
+  world.remove(o.mesh);
+  o.mesh.geometry.dispose(); o.mesh.material.dispose();
+  objects.splice(i, 1);
+  if (selectedId === id) selectedId = null;
+  refreshUI();
+  return true;
+}
+
+function clearAll() {
+  [...objects].forEach(o => { world.remove(o.mesh); o.mesh.geometry.dispose(); o.mesh.material.dispose(); });
+  objects = []; selectedId = null; counter = 0;
+  refreshUI();
+}
+
+// resolve an object reference: id, name (fuzzy), "last", "selected", index, color, shape
+function resolve(ref) {
+  if (!ref && ref !== 0) return objects[objects.length - 1];
+  if (typeof ref === 'object' && ref.id) ref = ref.id;
+  const r = String(ref).toLowerCase().trim();
+  if (r === 'last' || r === 'it' || r === 'that' || r === '') return objects[objects.length - 1];
+  if (r === 'first') return objects[0];
+  if (r === 'selected' || r === 'this') return objects.find(o => o.id === selectedId) || objects[objects.length-1];
+  let o = objects.find(x => x.id.toLowerCase() === r);
+  if (o) return o;
+  o = objects.find(x => x.name.toLowerCase() === r);
+  if (o) return o;
+  o = objects.find(x => x.name.toLowerCase().includes(r) || x.id.toLowerCase().includes(r));
+  if (o) return o;
+  o = objects.find(x => x.shape.toLowerCase() === r);
+  if (o) return o;
+  const idx = parseInt(r, 10);
+  if (!isNaN(idx) && objects[idx - 1]) return objects[idx - 1];
+  return null;
+}
+
+// ---------- CSG boolean ----------
+function boolean(op, aRef, bRef, resultName) {
+  if (!evaluator) throw new Error('boolean operations are unavailable (CSG library did not load)');
+  const a = resolve(aRef), b = resolve(bRef);
+  if (!a || !b) throw new Error(`couldn't find both objects for ${op}`);
+  if (a === b) throw new Error(`need two different objects for ${op}`);
+  a.mesh.updateMatrixWorld(true); b.mesh.updateMatrixWorld(true);
+
+  const ba = new CSG.Brush(a.mesh.geometry.clone()); ba.matrix.copy(a.mesh.matrixWorld); ba.matrixAutoUpdate = false; ba.updateMatrixWorld();
+  const bb = new CSG.Brush(b.mesh.geometry.clone()); bb.matrix.copy(b.mesh.matrixWorld); bb.matrixAutoUpdate = false; bb.updateMatrixWorld();
+
+  const OPMAP = { subtract: SUBTRACTION, union: ADDITION, intersect: INTERSECTION };
+  const result = evaluator.evaluate(ba, bb, OPMAP[op]);
+
+  const geo = result.geometry;
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, makeMaterial(a.color));
+  mesh.castShadow = mesh.receiveShadow = true;
+
+  // consume inputs
+  world.remove(a.mesh); a.mesh.geometry.dispose();
+  world.remove(b.mesh); b.mesh.geometry.dispose();
+  objects = objects.filter(o => o !== a && o !== b);
+
+  world.add(mesh);
+  const id = genId(op);
+  const obj = { id, name: resultName || prettyName(op === 'subtract' ? 'cut' : op, id), mesh, shape: op, color: a.color, edges: buildEdges(mesh) };
+  objects.push(obj);
+  selectObject(id);
+  return obj;
+}
+
+// ---------- Executor: applies one operation ----------
+function execute(op) {
+  switch (op.op) {
+    case 'add': {
+      const prevTop = op.onTop ? topOfLast() : null;   // surface to stack onto (resolved live)
+      const o = addObject(op);
+      if (prevTop != null) {                            // rest the new solid's base on that surface
+        o.mesh.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(o.mesh);
+        o.mesh.position.y += prevTop - box.min.y;
+        o.mesh.updateMatrixWorld(true);
+      }
+      return `+ ${o.name} <span class="tag">[${o.id}]</span>`;
+    }
+    case 'move': case 'translate': {
+      const o = resolve(op.target); if (!o) throw new Error('no object to move');
+      const d = op.delta || op.position || {};
+      if ((op.position && !op.delta) || d._abs) o.mesh.position.set(d.x ?? o.mesh.position.x, d.y ?? o.mesh.position.y, d.z ?? o.mesh.position.z);
+      else o.mesh.position.add(new THREE.Vector3(d.x||0, d.y||0, d.z||0));
+      o.mesh.updateMatrixWorld(true);
+      return `↔ moved ${o.name}`;
+    }
+    case 'rotate': {
+      const o = resolve(op.target); if (!o) throw new Error('no object to rotate');
+      const d = op.delta || op.rotation || {};
+      o.mesh.rotation.x += THREE.MathUtils.degToRad(d.x||0);
+      o.mesh.rotation.y += THREE.MathUtils.degToRad(d.y||0);
+      o.mesh.rotation.z += THREE.MathUtils.degToRad(d.z||0);
+      return `↻ rotated ${o.name}`;
+    }
+    case 'scale': {
+      const o = resolve(op.target); if (!o) throw new Error('no object to scale');
+      applyTransform(o.mesh, null, null, op.factor != null ? op.factor : op.scale);
+      return `⤢ scaled ${o.name}`;
+    }
+    case 'color': case 'paint': {
+      const o = resolve(op.target); if (!o) throw new Error('no object to color');
+      o.color = op.color; o.mesh.material.color.set(op.color);
+      return `🎨 recolored ${o.name}`;
+    }
+    case 'rename': {
+      const o = resolve(op.target); if (!o) throw new Error('no object to rename');
+      o.name = op.name; return `renamed → ${op.name}`;
+    }
+    case 'delete': case 'remove': {
+      const o = resolve(op.target); if (!o) throw new Error('no object to delete');
+      const nm = o.name; removeObject(o.id); return `🗑 deleted ${nm}`;
+    }
+    case 'clear': case 'reset': clearAll(); return `cleared the scene`;
+    case 'union': case 'merge': case 'combine': {
+      const o = boolean('union', op.a, op.b, op.name); return `⛓ union → ${o.name} <span class="tag">[${o.id}]</span>`;
+    }
+    case 'subtract': case 'cut': case 'drill': case 'difference': {
+      const o = boolean('subtract', op.a, op.b, op.name); return `✂ subtracted → ${o.name} <span class="tag">[${o.id}]</span>`;
+    }
+    case 'intersect': case 'intersection': {
+      const o = boolean('intersect', op.a, op.b, op.name); return `⧉ intersect → ${o.name} <span class="tag">[${o.id}]</span>`;
+    }
+    case 'drill': {
+      const o = resolve(op.target); if (!o) throw new Error('no object to drill into');
+      o.mesh.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(o.mesh);
+      const ctr = box.getCenter(new THREE.Vector3());
+      const span = Math.max(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z) * 1.6 + 20;
+      const rot = op.axis === 'x' ? { z: 90 } : op.axis === 'z' ? { x: 90 } : null;
+      const cutter = addObject({ shape: 'cylinder', params: { radius: op.radius || 6, height: span },
+        position: { x: ctr.x, y: ctr.y, z: ctr.z }, rotation: rot, color: '#ff5566' });
+      const r = boolean('subtract', o.id, cutter.id, op.name);
+      const dia = op.radius ? `${(op.radius * 2).toFixed(0)}mm ` : '';
+      return `⊘ drilled ${dia}hole → ${r.name} <span class="tag">[${r.id}]</span>`;
+    }
+    case 'fit': frameAll(); return `framed view`;
+    default: throw new Error(`unknown operation “${op.op}”`);
+  }
+}
+
+function runProgram(ops, sourceLabel) {
+  if (!ops || !ops.length) { log('sys', `Nothing to do — I couldn't turn that into an operation.`, 'warn'); return; }
+  const results = [];
+  for (const op of ops) {
+    try { results.push(execute(op)); }
+    catch (e) { results.push(`<span style="color:var(--danger)">✕ ${escapeHtml(e.message)}</span>`); }
+  }
+  const html = results.map(r => `<div class="opline">${r}</div>`).join('');
+  log('sys', html);
+  refreshUI();
+}
+
+/* =========================================================================
+   OFFLINE NATURAL-LANGUAGE PARSER  →  operation list
+   ========================================================================= */
+function parsePrompt(text) {
+  const ops = [];
+  // protect commas inside numeric coordinate lists (e.g. "30,0,0") from the split
+  const SENTINEL = '';
+  const protectedText = text.replace(/\r/g, '').replace(/(?<=\d)\s*,\s*(?=-?\d)/g, SENTINEL);
+  const clauses = protectedText
+    .split(/\n|(?:,|;|\.|\bthen\b|\band then\b|\bafter that\b|\bnext\b)/i)
+    .map(s => s.replace(new RegExp(SENTINEL, 'g'), ',').trim())
+    .filter(Boolean);
+
+  for (const clause of clauses) {
+    const op = parseClause(clause);
+    if (op) (Array.isArray(op) ? op : [op]).forEach(o => ops.push(o));
+  }
+  return ops;
+}
+
+const SHAPE_WORDS = {
+  box:'box', cube:'box', cuboid:'box', block:'box', brick:'box', rectangle:'box', square:'box',
+  sphere:'sphere', ball:'sphere', orb:'sphere',
+  cylinder:'cylinder', tube:'cylinder', pipe:'cylinder', rod:'cylinder', column:'cylinder', shaft:'cylinder',
+  disc:'cylinder', disk:'cylinder', coin:'cylinder',
+  cone:'cone', pyramid:'pyramid',
+  torus:'torus', ring:'torus', donut:'torus', doughnut:'torus',
+  plane:'plane', slab:'plane', floor:'plane', sheet:'plane', base:'plane', plate:'plane',
+  wedge:'wedge', ramp:'wedge',
+  capsule:'capsule', pill:'capsule',
+  tetrahedron:'tetrahedron', octahedron:'octahedron', dodecahedron:'dodecahedron', icosahedron:'icosahedron'
+};
+
+const SHAPE_RE = new RegExp('\\b(' + Object.keys(SHAPE_WORDS).join('|') + ')\\b');
+
+function num(s) { const m = parseFloat(s); return isNaN(m) ? null : m; }
+
+function parseClause(clause) {
+  const c = clause.toLowerCase();
+
+  // --- scene-level ---
+  if (/\b(clear|reset|delete all|remove all|start over|new scene|wipe)\b/.test(c)) return { op: 'clear' };
+  if (/\b(fit|frame|zoom to fit|center view)\b/.test(c) && !/\b(add|make|create)\b/.test(c)) return { op: 'fit' };
+
+  // --- delete ---
+  let m = c.match(/\b(?:delete|remove|erase)\s+(?:the\s+)?(.+)/);
+  if (m && !/\ball\b/.test(m[1])) return { op: 'delete', target: cleanRef(m[1]) };
+
+  // --- boolean ops ---
+  // "subtract X from Y" / "cut X out of Y" / "drill a hole ..."
+  m = c.match(/\b(?:subtract|cut|remove)\s+(?:the\s+)?(.+?)\s+(?:from|out of)\s+(?:the\s+)?(.+)/);
+  if (m) return { op: 'subtract', a: cleanRef(m[2]), b: cleanRef(m[1]) };
+
+  // "drill / bore a NN hole through the X" -> deferred drill op (resolved at execute time)
+  m = c.match(/\b(?:drill|bore|punch)\s+(?:a\s+)?(.+?)\bhole\b.*?\b(?:through|in|into|out of)\s+(?:the\s+)?(.+)/);
+  if (m) {
+    const dims = extractDims(m[1]);
+    // a stated bare size on a hole means its diameter
+    const radius = dims.diameter != null ? dims.diameter / 2
+      : dims.radius != null ? dims.radius
+      : dims.size != null ? dims.size / 2 : 6;
+    let axis = 'y'; // vertical by default (top to bottom)
+    if (/\b(horizontal|sideways|across|along x|x[- ]?axis)\b/.test(c)) axis = 'x';
+    else if (/\balong z|z[- ]?axis|front to back\b/.test(c)) axis = 'z';
+    return { op: 'drill', target: cleanRef(m[2]), radius, axis };
+  }
+
+  m = c.match(/\b(?:union|merge|combine|join|fuse|weld)\s+(?:the\s+)?(.+?)\s+(?:and|with|to|\+)\s+(?:the\s+)?(.+)/);
+  if (m) return { op: 'union', a: cleanRef(m[1]), b: cleanRef(m[2]) };
+
+  m = c.match(/\b(?:intersect|intersection of|common volume of)\s+(?:the\s+)?(.+?)\s+(?:and|with|&)\s+(?:the\s+)?(.+)/);
+  if (m) return { op: 'intersect', a: cleanRef(m[1]), b: cleanRef(m[2]) };
+
+  // --- transforms ---
+  m = c.match(/\b(?:move|translate|shift|nudge|place|put)\s+(?:the\s+)?(.+?)\s+(.+)/);
+  if (m && /\b(up|down|left|right|forward|back|backward|by|to|x|y|z|north|south|east|west)\b/.test(m[2])) {
+    const delta = parseVectorMotion(m[2]);
+    if (delta) return { op: 'move', target: cleanRef(m[1]), delta };
+  }
+
+  m = c.match(/\b(?:rotate|turn|spin|tilt)\s+(?:the\s+)?(.+?)\s+(.+)/);
+  if (m) {
+    const rot = parseRotation(m[2]);
+    if (rot) return { op: 'rotate', target: cleanRef(m[1]), delta: rot };
+  }
+
+  m = c.match(/\b(?:scale|resize|grow|shrink|enlarge)\s+(?:the\s+)?(.+?)\s+(?:by\s+)?(.+)/);
+  if (m) {
+    let f = num(m[2]);
+    if (m[2].includes('x')) f = num(m[2].replace('x',''));
+    if (/half|smaller|shrink/.test(c) && f == null) f = 0.5;
+    if (/double|bigger|twice|grow/.test(c) && f == null) f = 2;
+    if (f != null) return { op: 'scale', target: cleanRef(m[1]), factor: f };
+  }
+
+  // --- color ---  (recolour an existing object — not "make a blue cube")
+  m = c.match(/\b(?:color|colour|paint|make)\s+(?:the\s+)?(.+?)\s+(#[0-9a-f]{3,6}|[a-z]+)\b/);
+  if (m && (NAMED_COLORS[m[2]] || /^#/.test(m[2]))) {
+    const shapeIdx = c.search(SHAPE_RE);
+    const colorIdx = c.lastIndexOf(m[2]);
+    // treat as recolour only when there's no shape word, or the colour word
+    // comes *after* the shape word (e.g. "make the cube blue"). Otherwise it's
+    // a creation like "make a blue cube" → fall through to the add branch.
+    if (shapeIdx < 0 || colorIdx > shapeIdx) {
+      return { op: 'color', target: cleanRef(m[1]), color: NAMED_COLORS[m[2]] || m[2] };
+    }
+  }
+  m = c.match(/\bmake\s+it\s+(#[0-9a-f]{3,6}|[a-z]+)\b/);
+  if (m && (NAMED_COLORS[m[1]] || /^#/.test(m[1]))) return { op: 'color', target: 'last', color: NAMED_COLORS[m[1]] || m[1] };
+
+  // --- rename ---
+  m = c.match(/\b(?:rename|name|call)\s+(?:the\s+)?(.+?)\s+(?:to|as)?\s*["“]?([\w \-]+)["”]?$/);
+  if (m && /\b(rename|call|name)\b/.test(c)) { /* handled below by add naming usually */ }
+
+  // --- add a primitive ---
+  const shapeMatch = findShape(c);
+  if (shapeMatch || /\b(add|create|make|draw|build|new|give me|put)\b/.test(c)) {
+    const shape = shapeMatch || 'box';
+    const dims = extractDims(clause);
+    const params = dimsToParams(shape, dims);
+    const color = findColor(c);
+    const position = findPosition(clause);
+    const name = findName(clause);
+    const onTop = /\bon top\b|\babove\b|\bstacked?\b/.test(c);
+    const count = findCount(c);
+    if (count && count > 1 && count <= 50) {
+      const out = [];
+      const spacing = (dims.width || dims.size || dims.radius*2 || 24) + 12;
+      for (let i = 0; i < count; i++) {
+        const pos = position ? { ...position } : { x: (i - (count-1)/2) * spacing, z: 0 };
+        if (!position) pos.x = (i - (count-1)/2) * spacing;
+        out.push({ op: 'add', shape, params, color, position: pos, name });
+      }
+      return out;
+    }
+    return { op: 'add', shape, params, color, position, name, onTop };
+  }
+
+  return null;
+}
+
+function findShape(c) {
+  // longest-word match
+  const words = c.split(/[^a-z]+/);
+  for (const w of words) if (SHAPE_WORDS[w]) return SHAPE_WORDS[w];
+  // plural / suffix
+  for (const w of words) { const s = w.replace(/s$/, ''); if (SHAPE_WORDS[s]) return SHAPE_WORDS[s]; }
+  return null;
+}
+
+function findColor(c) {
+  const m = c.match(/\b(#[0-9a-f]{3,6})\b/);
+  if (m) return m[1];
+  for (const name in NAMED_COLORS) if (new RegExp(`\\b${name}\\b`).test(c)) return NAMED_COLORS[name];
+  return null;
+}
+
+function findCount(c) {
+  const words = { two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10, dozen:12, couple:2, pair:2 };
+  for (const w in words) if (new RegExp(`\\b${w}\\b`).test(c)) return words[w];
+  const m = c.match(/\b(\d+)\s+(?:of\s+)?(?:cubes|boxes|spheres|balls|cylinders|cones|tori|rings|pillars|columns|copies)\b/);
+  if (m) return parseInt(m[1], 10);
+  return null;
+}
+
+function findName(clause) {
+  const m = clause.match(/\b(?:called|named|labeled|label(?:led)?)\s+["“]?([\w \-]+?)["”]?(?:\s*$|,)/i);
+  return m ? m[1].trim() : null;
+}
+
+// extract dimensions from a clause
+function extractDims(clause) {
+  const c = clause.toLowerCase();
+  const d = {};
+  let m;
+  // "10x20x5" or "10 x 20 x 5"
+  m = c.match(/(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)/);
+  if (m) { d.width = +m[1]; d.height = +m[2]; d.depth = +m[3]; }
+  else {
+    m = c.match(/(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)/);
+    if (m) { d.width = +m[1]; d.depth = +m[2]; }
+  }
+  const grab = (re) => { const x = c.match(re); return x ? +x[1] : null; };
+  const set = (k, re) => { const v = grab(re); if (v != null) d[k] = v; };
+  set('radius', /radius\s*(?:of\s*)?(\d+(?:\.\d+)?)/);
+  set('diameter', /diameter\s*(?:of\s*)?(\d+(?:\.\d+)?)/);
+  set('width', /width\s*(?:of\s*)?(\d+(?:\.\d+)?)/);
+  set('height', /\bheight\s*(?:of\s*)?(\d+(?:\.\d+)?)/);
+  set('depth', /depth\s*(?:of\s*)?(\d+(?:\.\d+)?)/);
+  set('length', /length\s*(?:of\s*)?(\d+(?:\.\d+)?)/);
+  set('thickness', /thick(?:ness)?\s*(?:of\s*)?(\d+(?:\.\d+)?)/);
+  set('tube', /tube\s*(?:of\s*)?(\d+(?:\.\d+)?)/);
+  set('size', /\bsize\s*(?:of\s*)?(\d+(?:\.\d+)?)/);
+  if (d.diameter && d.radius == null) d.radius = d.diameter / 2;
+  // bare number with unit -> generic size, e.g. "40mm cube", "a 30 sphere"
+  if (Object.keys(d).length === 0) {
+    m = c.match(/\b(\d+(?:\.\d+)?)\s*(?:mm|cm|m|in|"|units?|u)?\b/);
+    if (m) d.size = +m[1];
+  } else if (d.size == null) {
+    // pick up "tall"/"high" / "wide"
+    set('height', /(\d+(?:\.\d+)?)\s*(?:mm|cm|m|units?)?\s*(?:tall|high)/);
+    set('width', /(\d+(?:\.\d+)?)\s*(?:mm|cm|m|units?)?\s*wide/);
+    set('length', /(\d+(?:\.\d+)?)\s*(?:mm|cm|m|units?)?\s*long/);
+  }
+  return d;
+}
+
+function dimsToParams(shape, d) {
+  const p = {};
+  for (const k in d) p[k] = d[k];
+  return p;
+}
+
+function findPosition(clause) {
+  const c = clause.toLowerCase();
+  let m = c.match(/\bat\s*\(?\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*\)?/);
+  if (m) return { x: +m[1], y: +m[2], z: +m[3] };
+  m = c.match(/\bposition\s*\(?\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)/);
+  if (m) return { x: +m[1], y: +m[2], z: +m[3] };
+  const pos = {};
+  const ax = (k, re) => { const x = c.match(re); if (x) pos[k] = +x[1]; };
+  ax('x', /\bx\s*[:=]?\s*(-?\d+(?:\.\d+)?)/);
+  ax('y', /\by\s*[:=]?\s*(-?\d+(?:\.\d+)?)/);
+  ax('z', /\bz\s*[:=]?\s*(-?\d+(?:\.\d+)?)/);
+  return Object.keys(pos).length ? pos : null;
+}
+
+function topOfLast() {
+  const o = objects[objects.length - 1]; if (!o) return null;
+  o.mesh.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(o.mesh);
+  return box.max.y;
+}
+
+function parseVectorMotion(s) {
+  const d = { x: 0, y: 0, z: 0 };
+  const amt = (s.match(/(-?\d+(?:\.\d+)?)/) || [])[1];
+  const v = amt != null ? +amt : 10;
+  if (/\bto\s*\(/.test(s)) { const m = s.match(/\(\s*(-?\d+)[, ]\s*(-?\d+)[, ]\s*(-?\d+)/); if (m) return { x:+m[1], y:+m[2], z:+m[3], _abs:true }; }
+  let used = false;
+  if (/\bup\b|\bhigher\b|\bnorth\b/.test(s)) { d.y += v; used = true; }
+  if (/\bdown\b|\blower\b|\bsouth\b/.test(s)) { d.y -= v; used = true; }
+  if (/\bright\b|\beast\b/.test(s)) { d.x += v; used = true; }
+  if (/\bleft\b|\bwest\b/.test(s)) { d.x -= v; used = true; }
+  if (/\bforward\b|\bfront\b/.test(s)) { d.z += v; used = true; }
+  if (/\bback\b|\bbackward\b/.test(s)) { d.z -= v; used = true; }
+  let m = s.match(/\bx\s*[:=]?\s*(-?\d+(?:\.\d+)?)/); if (m) { d.x += +m[1]; used = true; }
+  m = s.match(/\by\s*[:=]?\s*(-?\d+(?:\.\d+)?)/); if (m) { d.y += +m[1]; used = true; }
+  m = s.match(/\bz\s*[:=]?\s*(-?\d+(?:\.\d+)?)/); if (m) { d.z += +m[1]; used = true; }
+  return used ? d : null;
+}
+
+function parseRotation(s) {
+  const deg = +(s.match(/(-?\d+(?:\.\d+)?)/) || [,90])[1];
+  const d = { x: 0, y: 0, z: 0 };
+  let used = false;
+  if (/\bx\b|\bpitch\b|\bforward\b/.test(s)) { d.x += deg; used = true; }
+  if (/\by\b|\byaw\b|\baround\b|\bvertical\b|\bspin\b/.test(s)) { d.y += deg; used = true; }
+  if (/\bz\b|\broll\b/.test(s)) { d.z += deg; used = true; }
+  if (!used) { d.y = deg; used = true; }
+  return used ? d : null;
+}
+
+function cleanRef(s) {
+  return s.replace(/\b(the|a|an|object|shape|solid|part|please|it)\b/g, '').replace(/[.?!]+$/, '').trim() || 'last';
+}
+
+/* =========================================================================
+   CLAUDE AI MODE  →  same operation list (via Anthropic API)
+   ========================================================================= */
+const AI_SYSTEM = `You are the planning engine for a 3D CAD program. Convert the user's request into a JSON array of CAD operations. Output ONLY the JSON array, nothing else.
+
+Coordinate system: Y is up. Units are millimetres. The grid is the ground plane (Y=0).
+
+Each operation is one object in the array. Supported operations:
+- {"op":"add","shape":SHAPE,"params":{...},"position":{"x":..,"y":..,"z":..},"rotation":{"x":deg,"y":deg,"z":deg},"color":"#rrggbb","name":"...","id":"myid"}
+- {"op":"move","target":REF,"delta":{"x":..,"y":..,"z":..}}
+- {"op":"rotate","target":REF,"delta":{"x":deg,"y":deg,"z":deg}}
+- {"op":"scale","target":REF,"factor":NUMBER}
+- {"op":"color","target":REF,"color":"#rrggbb"}
+- {"op":"subtract","a":REF,"b":REF}   // result = a minus b (b is the cutter)
+- {"op":"union","a":REF,"b":REF}
+- {"op":"intersect","a":REF,"b":REF}
+- {"op":"delete","target":REF}
+- {"op":"clear"}
+
+SHAPE is one of: box, sphere, cylinder, cone, pyramid, torus, plane, wedge, capsule, tetrahedron, octahedron, dodecahedron, icosahedron.
+params per shape:
+- box: width,height,depth (or size)
+- sphere: radius
+- cylinder: radius,height
+- cone: radius,height
+- pyramid: radius,height
+- torus: radius,tube
+- plane: width,depth,thickness
+- capsule: radius,height
+- platonic solids: radius
+
+REF refers to an object by its "id", its "name", "last", or "selected". To use a boolean op, give the inputs an "id" when you add them, then reference those ids.
+To drill a hole: add a thin cylinder positioned to pierce the target (make it longer than the part so it goes all the way through; rotate it 90° on Z for a horizontal hole), then subtract it from the part.
+Default reasonable sizes if the user is vague. Keep parts resting on or near the ground unless told otherwise. Be precise and produce a complete, buildable model.`;
+
+async function runAI(text) {
+  const apiKey = localStorage.getItem(LS_KEY);
+  if (!apiKey) { openModal(); return; }
+  log('sys', `<span style="color:var(--accent-2)">✦ Claude is planning the model…</span>`);
+  let res;
+  try {
+    res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
+      body: JSON.stringify({
+        model: 'claude-opus-4-8',
+        max_tokens: 8000,
+        thinking: { type: 'adaptive' },
+        system: AI_SYSTEM,
+        messages: [{ role: 'user', content: buildAIContext() + '\n\nRequest: ' + text }]
+      })
+    });
+  } catch (e) {
+    log('sys', `Network error contacting Anthropic: ${escapeHtml(e.message)}`, 'err'); return;
+  }
+  if (!res.ok) {
+    let detail = res.status + '';
+    try { const j = await res.json(); detail = j.error?.message || detail; } catch {}
+    log('sys', `Anthropic API error: ${escapeHtml(detail)}`, 'err');
+    if (res.status === 401) log('sys', `The API key was rejected — re-enter it via the ✦ Claude AI chip.`, 'warn');
+    return;
+  }
+  const data = await res.json();
+  const textBlock = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n');
+  const ops = extractJSON(textBlock);
+  if (!ops) { log('sys', `Claude replied but I couldn't parse an operation list from it.`, 'err'); return; }
+  runProgram(ops, 'ai');
+}
+
+function buildAIContext() {
+  if (!objects.length) return 'Current scene: empty.';
+  const list = objects.map(o => {
+    o.mesh.updateMatrixWorld(true);
+    const p = o.mesh.position;
+    return `- id="${o.id}" name="${o.name}" shape=${o.shape} at (${p.x.toFixed(0)},${p.y.toFixed(0)},${p.z.toFixed(0)})`;
+  }).join('\n');
+  return `Current scene objects:\n${list}`;
+}
+
+function extractJSON(s) {
+  if (!s) return null;
+  // strip code fences
+  s = s.replace(/```json/gi, '').replace(/```/g, '');
+  const start = s.indexOf('[');
+  const end = s.lastIndexOf(']');
+  if (start >= 0 && end > start) {
+    try { const a = JSON.parse(s.slice(start, end + 1)); if (Array.isArray(a)) return a; } catch {}
+  }
+  // maybe a single object
+  const s0 = s.indexOf('{'), e0 = s.lastIndexOf('}');
+  if (s0 >= 0 && e0 > s0) { try { return [JSON.parse(s.slice(s0, e0 + 1))]; } catch {} }
+  return null;
+}
+
+/* =========================================================================
+   UI wiring
+   ========================================================================= */
+const logEl = document.getElementById('log');
+function log(who, html, cls = '') {
+  const div = document.createElement('div');
+  div.className = `msg ${who}`;
+  if (who === 'user') div.innerHTML = `<div class="who">you</div><div class="bubble">${escapeHtml(html)}</div>`;
+  else div.innerHTML = `<div class="bubble ${cls}">${html}</div>`;
+  logEl.appendChild(div);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+function escapeHtml(s) { return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+const promptEl = document.getElementById('prompt');
+const sendBtn = document.getElementById('send');
+
+function submit() {
+  const text = promptEl.value.trim();
+  if (!text) return;
+  log('user', text);
+  promptEl.value = '';
+  promptEl.style.height = 'auto';
+  if (mode === 'ai') {
+    runAI(text);
+  } else {
+    const ops = parsePrompt(text);
+    runProgram(ops, 'local');
+  }
+}
+sendBtn.addEventListener('click', submit);
+promptEl.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
+});
+promptEl.addEventListener('input', () => {
+  promptEl.style.height = 'auto';
+  promptEl.style.height = Math.min(promptEl.scrollHeight, 160) + 'px';
+});
+
+// Mode chips
+const chipLocal = document.getElementById('mode-local');
+const chipAI = document.getElementById('mode-ai');
+const aiStatus = document.getElementById('ai-status');
+function setMode(m) {
+  mode = m;
+  chipLocal.classList.toggle('active', m === 'local');
+  chipAI.classList.toggle('active', m === 'ai');
+  promptEl.placeholder = m === 'ai'
+    ? 'Describe anything — Claude figures out the geometry…  e.g. “a coffee mug” or “a 4-tooth gear”'
+    : 'Describe what to build…  e.g. “a 40mm cube, then drill a 12mm hole through it”';
+}
+chipLocal.addEventListener('click', () => setMode('local'));
+chipAI.addEventListener('click', () => {
+  if (!localStorage.getItem(LS_KEY)) { openModal(); }
+  else setMode('ai');
+});
+function refreshAIStatus() {
+  aiStatus.textContent = localStorage.getItem(LS_KEY) ? 'key saved ✓' : '';
+}
+
+// Modal
+const modal = document.getElementById('modal');
+const apiInput = document.getElementById('apikey');
+function openModal() { apiInput.value = localStorage.getItem(LS_KEY) || ''; modal.classList.add('show'); apiInput.focus(); }
+function closeModal() { modal.classList.remove('show'); }
+document.getElementById('modal-cancel').addEventListener('click', closeModal);
+document.getElementById('modal-save').addEventListener('click', () => {
+  const k = apiInput.value.trim();
+  if (k) { localStorage.setItem(LS_KEY, k); setMode('ai'); }
+  else { localStorage.removeItem(LS_KEY); }
+  refreshAIStatus(); closeModal();
+});
+apiInput.addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('modal-save').click(); });
+
+// Tabs
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    const p = tab.dataset.pane;
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === tab));
+    document.querySelectorAll('.pane').forEach(pane => pane.classList.toggle('active', pane.dataset.pane === p));
+  });
+});
+
+// Object list
+const objlistEl = document.getElementById('objlist');
+const objcountEl = document.getElementById('objcount');
+function refreshUI() {
+  objcountEl.textContent = objects.length ? `(${objects.length})` : '';
+  if (!objects.length) { objlistEl.innerHTML = `<div class="empty">No objects yet.<br/>Describe something to build it.</div>`; }
+  else {
+    objlistEl.innerHTML = objects.map(o => {
+      o.mesh.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(o.mesh);
+      const s = box.getSize(new THREE.Vector3());
+      const dim = `${s.x.toFixed(0)}×${s.y.toFixed(0)}×${s.z.toFixed(0)}`;
+      return `<div class="obj ${o.id===selectedId?'sel':''}" data-id="${o.id}">
+        <div class="swatch" style="background:${o.color}"></div>
+        <div class="meta"><div class="nm">${escapeHtml(o.name)}</div><div class="sub">${o.id} · ${dim}</div></div>
+        <div class="del" data-del="${o.id}">✕</div></div>`;
+    }).join('');
+  }
+  updateStats();
+}
+objlistEl.addEventListener('click', e => {
+  const del = e.target.closest('[data-del]');
+  if (del) { e.stopPropagation(); removeObject(del.dataset.del); return; }
+  const row = e.target.closest('.obj');
+  if (row) selectObject(row.dataset.id);
+});
+
+let outline = null;
+function selectObject(id) {
+  selectedId = id;
+  if (outline) { outline.parent && outline.parent.remove(outline); outline.geometry.dispose(); outline = null; }
+  const o = objects.find(x => x.id === id);
+  if (o) {
+    const eg = new THREE.EdgesGeometry(o.mesh.geometry, 1);
+    outline = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: 0x5eead4, depthTest: false }));
+    outline.renderOrder = 4;
+    o.mesh.add(outline);
+  }
+  refreshUI();
+}
+
+// Picking
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+canvas.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  const r = canvas.getBoundingClientRect();
+  mouse.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+  mouse.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects(objects.map(o => o.mesh), false);
+  if (hits.length) {
+    const obj = objects.find(o => o.mesh === hits[0].object);
+    if (obj) selectObject(obj.id);
+  }
+});
+
+// Toolbar
+document.getElementById('t-grid').addEventListener('click', e => {
+  grid.visible = !grid.visible; axes.visible = grid.visible; e.currentTarget.classList.toggle('active', grid.visible);
+});
+document.getElementById('t-wire').addEventListener('click', e => {
+  showEdges = !showEdges;
+  objects.forEach(o => { if (o.edges) o.edges.visible = showEdges; });
+  e.currentTarget.classList.toggle('active', showEdges);
+});
+document.getElementById('t-fit').addEventListener('click', frameAll);
+document.getElementById('t-stl').addEventListener('click', exportSTL);
+
+function frameAll() {
+  if (!objects.length) { camera.position.set(70,55,90); controls.target.set(0,0,0); return; }
+  const box = new THREE.Box3();
+  objects.forEach(o => box.expandByObject(o.mesh));
+  const c = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3()).length() || 50;
+  controls.target.copy(c);
+  const dir = new THREE.Vector3(1, 0.75, 1.25).normalize();
+  camera.position.copy(c).addScaledVector(dir, size * 0.9);
+  controls.update();
+}
+
+function exportSTL() {
+  if (!objects.length) { log('sys', `Nothing to export yet.`, 'warn'); return; }
+  const ex = new STLExporter();
+  const grp = new THREE.Group();
+  objects.forEach(o => { const m = o.mesh.clone(); m.updateMatrixWorld(true); grp.add(m); });
+  const stl = ex.parse(grp, { binary: false });
+  const blob = new Blob([stl], { type: 'model/stl' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'promptcad-model.stl';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  log('sys', `Exported ${objects.length} object(s) → <code>promptcad-model.stl</code>`, 'ok');
+}
+
+// Stats
+const statsEl = document.getElementById('stats');
+let frames = 0, lastT = performance.now(), fps = 0;
+function updateStats() {
+  let tris = 0;
+  objects.forEach(o => { const g = o.mesh.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3; });
+  statsEl.innerHTML = `<b>${objects.length}</b> objects &nbsp; <b>${Math.round(tris).toLocaleString()}</b> triangles &nbsp; <b>${fps}</b> fps`;
+}
+
+// ---------- Help content ----------
+const EXAMPLES = [
+  'a red 40mm cube',
+  'add a sphere radius 15 at 30,0,0',
+  'cylinder radius 8 height 50',
+  'drill a 12mm hole through the cube',
+  'a 60x10x60 plate, then add a cylinder radius 20 height 30 on top',
+  'subtract the sphere from the cube',
+  'union the cube and the cylinder',
+  'move the sphere up 20',
+  'rotate the cylinder 90 on z',
+  'make the cube blue',
+  'three cylinders radius 6 height 40',
+  'a torus radius 20 tube 5'
+];
+document.getElementById('help').innerHTML = `
+  <h3>How it works</h3>
+  Describe shapes and operations in plain language. The <b style="color:var(--accent)">Parser</b> engine runs fully offline.
+  Switch to <b style="color:var(--accent-2)">Claude AI</b> for open-ended descriptions ("a coffee mug", "a hex bolt") — needs an Anthropic API key.
+  Real CSG booleans (union / subtract / intersect) and STL export are built in.
+
+  <h3>Try these</h3>
+  ${EXAMPLES.map(e => `<button class="ex">${e}</button>`).join('')}
+
+  <h3>Vocabulary</h3>
+  <b>Shapes:</b> box/cube, sphere, cylinder/tube/rod, cone, pyramid, torus/ring, plane/plate, wedge, capsule, tetra/octa/dodeca/icosahedron.<br/>
+  <b>Sizes:</b> <code>40mm cube</code>, <code>10x20x5</code>, <code>radius 8 height 50</code>, <code>diameter 12</code>.<br/>
+  <b>Place:</b> <code>at 30,0,10</code>, <code>x 20</code>, <code>on top</code>.<br/>
+  <b>Booleans:</b> <code>subtract X from Y</code>, <code>union A and B</code>, <code>drill a 10mm hole through the part</code>.<br/>
+  <b>Edit:</b> <code>move it up 20</code>, <code>rotate it 45 on y</code>, <code>scale it by 2</code>, <code>make it gold</code>, <code>delete the cone</code>, <code>clear</code>.<br/>
+  <b>Reference</b> objects by name, id, color, shape, "last", or by clicking them.
+
+  <h3>Viewport</h3>
+  Drag to orbit · scroll to zoom · right-drag to pan · click a solid to select.
+  Toolbar: toggle <kbd>Grid</kbd> / <kbd>Edges</kbd>, <kbd>Fit</kbd> to frame, <kbd>STL</kbd> to download.
+`;
+document.getElementById('help').addEventListener('click', e => {
+  if (e.target.classList.contains('ex')) {
+    promptEl.value = e.target.textContent;
+    document.querySelector('.tab[data-pane="chat"]').click();
+    submit();
+  }
+});
+
+// ---------- Resize & render loop ----------
+function resize() {
+  const vp = document.getElementById('viewport');
+  const w = vp.clientWidth, h = vp.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+  frames++;
+  const now = performance.now();
+  if (now - lastT >= 1000) { fps = frames; frames = 0; lastT = now; updateStats(); }
+}
+animate();
+
+// ---------- Boot ----------
+refreshUI();
+refreshAIStatus();
+log('sys', `<b style="color:var(--txt)">Welcome to PromptCAD.</b> Describe a part and I'll model it. Try <code>a 40mm cube</code> then <code>drill a 12mm hole through it</code>, or open the <b>Guide</b> tab.`);
+
+// seed a demo so the viewport isn't empty
+runProgram(parsePrompt('a 36 cube called Base, then a cylinder radius 10 height 44 on top called Boss'), 'local');
+frameAll();
+</script>
+</body>
+</html>
